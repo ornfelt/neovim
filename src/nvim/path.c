@@ -827,7 +827,7 @@ static void add_path_expand_limiter(garray_T *gap, char *path, size_t pathlen, s
 
     // Get the limit, like vim_findfile_init()
     char *end = p + 2;
-    int64_t limit = getdigits_int(&end, true, 0);
+    int64_t limit = getdigits_int(&end, false, -1);
     char *rest = end;
     if (rest == p + 2 || (*rest != NUL && !vim_ispathsep(*rest))) {
       // no limit given or not valid, ignore
