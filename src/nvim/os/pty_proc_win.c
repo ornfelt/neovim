@@ -200,6 +200,9 @@ const char *pty_proc_tty_name(PtyProc *ptyproc)
 void pty_proc_resize(PtyProc *ptyproc, uint16_t width, uint16_t height)
   FUNC_ATTR_NONNULL_ALL
 {
+  if (ptyproc->conpty == NULL) {  // Already closed by pty_proc_close_console().
+    return;
+  }
   os_conpty_set_size(ptyproc->conpty, width, height);
 }
 
