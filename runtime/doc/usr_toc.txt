@@ -131,7 +131,7 @@ Read this from start to end to learn the essential commands.
 - |08.6|	Commands for all windows
 - |08.7|	Viewing differences with diff mode
 - |08.8|	Various
-- |08.8|	Tabpages
+- |08.9|	Tabpages
 
 |usr_09.txt|  Using the GUI
 - |09.1|	Parts of the GUI
