@@ -76,6 +76,28 @@ describe('vim.loader', function()
     )
   end)
 
+  it('does not read a partially written cache file', function()
+    local tmp = t.tmpname()
+    t.write_file(tmp, 'return 1')
+
+    eq(
+      { 1, 1 },
+      exec_lua(function()
+        vim.loader.enable()
+        local fs_write = vim.uv.fs_write
+        local other --- @type integer?
+        vim.uv.fs_write = function(...)
+          vim.uv.fs_write = fs_write
+          local written = fs_write(...)
+          -- Simulate another Nvim loading the file at this point.
+          other = loadfile(tmp)()
+          return written
+        end
+        return { loadfile(tmp)(), other }
+      end)
+    )
+  end)
+
   it('handles % signs in modpath #24491', function()
     exec_lua [[
       vim.loader.enable()
