@@ -536,6 +536,13 @@ static bool is_executable_in_path(const char *name, char **abspath)
       goto end;
     }
 
+    if (*e != ENV_SEPCHAR && known != NULL && *known != NUL) {
+      // It is not in $PATH after all: look in every directory.
+      XFREE_CLEAR(known);
+      use_cache = false;
+      p = path;
+      continue;
+    }
     if (*e != ENV_SEPCHAR) {
       // End of $PATH without finding any executable called name.
       goto end;
