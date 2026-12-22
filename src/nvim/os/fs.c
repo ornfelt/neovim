@@ -339,6 +339,41 @@ static bool is_executable_ext(const char *name, char **abspath)
 # define is_executable_ext is_executable
 #endif
 
+#ifdef MSWIN
+/// Checks if any file starts with `name` (a full path), with one directory lookup.
+///
+/// Searching $PATH tries every $PATHEXT extension in every directory, usually 11 file lookups per
+/// directory. Most directories have nothing of that name, and this skips them after one lookup.
+///
+/// @return false only if it is certain that there is no such file.
+static bool may_have_executable(const char *name)
+  FUNC_ATTR_NONNULL_ALL
+{
+  const size_t size = strlen(name) + 2;
+  char *pattern = xmalloc(size);
+  snprintf(pattern, size, "%s*", name);
+  wchar_t *pattern_w = NULL;
+  const int r = utf8_to_utf16(pattern, -1, &pattern_w);
+  xfree(pattern);
+  if (r != 0) {
+    return true;
+  }
+
+  WIN32_FIND_DATAW data;
+  HANDLE h = FindFirstFileExW(pattern_w, FindExInfoBasic, &data, FindExSearchNameMatch, NULL, 0);
+  const DWORD err = h == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
+  xfree(pattern_w);
+  if (h != INVALID_HANDLE_VALUE) {
+    FindClose(h);
+    return true;
+  }
+  // Anything else, e.g. a directory that may not be listed: look for the files themselves.
+  return err != ERROR_FILE_NOT_FOUND && err != ERROR_PATH_NOT_FOUND;
+}
+#else
+# define may_have_executable(name) true
+#endif
+
 /// Checks if a file is in `$PATH` and is executable.
 ///
 /// @param[in]  name  Filename to check.
@@ -383,7 +418,7 @@ static bool is_executable_in_path(const char *name, char **abspath)
     xmemcpyz(buf, p, (size_t)(e - p));
     (void)append_path(buf, name, bufsize);
 
-    if (is_executable_ext(buf, abspath)) {
+    if (may_have_executable(buf) && is_executable_ext(buf, abspath)) {
       rv = true;
       goto end;
     }
