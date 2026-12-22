@@ -211,6 +211,25 @@ describe('vim.loader', function()
       eq({ dir1, true }, { find({ dir2, '', dir1 }) })
     end)
 
+    it('ignores a remembered program that is not in $PATH', function()
+      local program = 'Xprogram' .. (t.is_os('win') and '.cmd' or '')
+      local root = vim.fs.normalize(t.tmpname(false))
+      finally(function()
+        n.rmdir(root)
+      end)
+      for _, dir in ipairs({ '', '/1', '/2' }) do
+        t.mkdir(root .. dir)
+        t.write_file(root .. dir .. '/' .. program, '')
+        vim.uv.fs_chmod(root .. dir .. '/' .. program, 493)
+      end
+      clear({ env = { PATH = root .. '/2' } })
+      local exe = exec_lua(function()
+        vim._exe_cache(('\nXprogram\t%s\n'):format(root .. '/1/' .. program))
+        return vim.fn.exepath('Xprogram')
+      end)
+      eq(root .. '/2/' .. program, vim.fs.normalize(exe))
+    end)
+
     it('searches $PATH as usual after startup', function()
       clear()
       eq(
