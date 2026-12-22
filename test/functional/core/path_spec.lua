@@ -1,8 +1,8 @@
 local t = require('test.testutil')
 local n = require('test.functional.testnvim')()
 
-local describe, it, before_each, setup, teardown =
-  t.describe, t.it, t.before_each, t.setup, t.teardown
+local describe, it, before_each, setup, teardown, finally =
+  t.describe, t.it, t.before_each, t.setup, t.teardown, t.finally
 local clear = n.clear
 local command = n.command
 local eq = t.eq
@@ -257,5 +257,44 @@ describe('file search', function()
     test_find_func('findfile', 'directory', 'file.txt')
     test_find_func('findfile', 'directory', 'file name.txt')
     test_find_func('findfile', 'fold#er name', 'file.txt')
+  end)
+end)
+
+describe('case of file names', function()
+  it('is fixed the same with and without $NVIM_FAST_START', function()
+    t.skip(not t.is_os('win'), 'N/A for non-Windows')
+    local root = t.fix_slashes(assert(vim.uv.cwd())) .. '/XCamelCase'
+    finally(function()
+      n.rmdir(root)
+    end)
+    t.mkdir(root)
+    t.mkdir(root .. '/SubDir')
+    t.write_file(root .. '/SubDir/File.vim', 'let g:sourced = expand("<sfile>")')
+    local names = { '/SubDir/File.vim', '/subdir/file.vim', '/SubDir/file.vim', '/subdir/new.vim' }
+    vim.list_extend(names, { '\\subdir\\file.vim', '/subdir\\file.vim', '\\subdir/file.vim' })
+
+    --- @param fast_start string
+    local function find(fast_start)
+      n.clear({ env = { NVIM_FAST_START = fast_start } })
+      return n.exec_lua(function()
+        local rv = {} --- @type table<string, string[]>
+        for _, name in ipairs(names) do
+          local found = {} --- @type string[]
+          for _, path in ipairs({ root .. name, 'xcamelcase' .. name }) do
+            vim.cmd('silent edit ' .. path)
+            found[#found + 1] = vim.api.nvim_buf_get_name(0)
+            vim.g.sourced = nil
+            pcall(vim.cmd.source, path)
+            found[#found + 1] = vim.g.sourced or 'not found'
+            vim.cmd('silent bwipeout!')
+          end
+          rv[name] = found
+        end
+        return rv
+      end)
+    end
+    local expected = find('0')
+    t.matches('SubDir[/\\]File.vim$', expected['/SubDir/file.vim'][1])
+    t.eq(expected, find('1'))
   end)
 end)
