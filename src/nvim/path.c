@@ -763,6 +763,7 @@ static size_t do_path_expand(garray_T *gap, const char *path, size_t wildoff, in
     // Find all matching entries.
     const char *name;
     scandir_next_with_dots(NULL);  // initialize
+    dir.ent.type = UV_DIRENT_UNKNOWN;  // for "." and ".."
     while (!got_int && (name = scandir_next_with_dots(&dir)) != NULL) {
       len = (size_t)(s - buf);
       if ((name[0] != '.'
@@ -778,7 +779,9 @@ static size_t do_path_expand(garray_T *gap, const char *path, size_t wildoff, in
           continue;
         }
 
-        if (starstar && stardepth < 100) {
+        // Nothing is below a file, and finding that out takes two lookups.
+        const bool is_file = dir.ent.type == UV_DIRENT_FILE && os_fast_start();
+        if (starstar && stardepth < 100 && !is_file) {
           // For "**" in the pattern first go deeper in the tree to
           // find matches.
           vim_snprintf(buf + len, buflen - len, "/**%s", path_end);  // NOLINT
@@ -789,7 +792,7 @@ static size_t do_path_expand(garray_T *gap, const char *path, size_t wildoff, in
 
         vim_snprintf(buf + len, buflen - len, "%s", path_end);
         if (path_has_exp_wildcard(path_end)) {      // handle more wildcards
-          if (stardepth < 100) {
+          if (stardepth < 100 && !is_file) {
             stardepth++;
             // need to expand another component of the path
             // remove backslashes for the remaining components only
