@@ -200,6 +200,8 @@ describe('vim.loader', function()
       eq({ dir1, false }, { find({ dir1, dir2 }) })
       eq({ dir1, true }, { find({ dir1, dir2 }) })
       eq({ dir2, false }, { find({ dir2, dir1 }) }) -- another $PATH
+      eq({ dir2, true }, { find({ dir2, dir1 }) })
+      eq({ dir1, true }, { find({ dir1, dir2 }) }) -- the first one is still known
       os.remove(dir2 .. '/' .. program)
       eq({ dir1, false }, { find({ dir2, dir1 }) })
 
