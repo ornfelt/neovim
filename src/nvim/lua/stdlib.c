@@ -43,6 +43,7 @@
 #include "nvim/memline.h"
 #include "nvim/memory.h"
 #include "nvim/message.h"
+#include "nvim/os/fs.h"
 #include "nvim/path.h"
 #include "nvim/pos_defs.h"
 #include "nvim/regexp.h"
@@ -743,7 +744,19 @@ static int nlua_keyparse(lua_State *L)
   }
 
   xfree(escaped);
+  return 1;
+}
 
+/// Starts (with the results of an earlier Nvim, or "") or stops remembering $PATH searches.
+/// When it stops, returns the results. See os_exe_cache().
+static int nlua_exe_cache(lua_State *const lstate)
+{
+  char *found = os_exe_cache(luaL_optstring(lstate, 1, NULL));
+  if (found == NULL) {
+    return 0;
+  }
+  lua_pushstring(lstate, found);
+  xfree(found);
   return 1;
 }
 
@@ -764,6 +777,9 @@ static void nlua_state_add_internal(lua_State *const lstate)
 
   lua_pushcfunction(lstate, &nlua_with);
   lua_setfield(lstate, -2, "_with_c");
+
+  lua_pushcfunction(lstate, &nlua_exe_cache);
+  lua_setfield(lstate, -2, "_exe_cache");
 
   // vim._core.keyparse
   lua_getfield(lstate, -1, "_core");

@@ -37,6 +37,8 @@
 #include "nvim/api/private/helpers.h"
 #include "nvim/ascii_defs.h"
 #include "nvim/errors.h"
+#include "nvim/garray.h"
+#include "nvim/garray_defs.h"
 #include "nvim/gettext_defs.h"
 #include "nvim/globals.h"
 #include "nvim/log.h"
@@ -286,15 +288,21 @@ static bool is_executable(const char *name, char **abspath)
 }
 
 #ifdef MSWIN
+/// Checks if 'shell' is a Unix-like shell, which executes files of any extension.
+static bool is_unix_shell(void)
+{
+  return strstr(path_tail(p_sh), "powershell") == NULL
+         && strstr(path_tail(p_sh), "pwsh") == NULL
+         && strstr(path_tail(p_sh), "sh") != NULL;
+}
+
 /// Checks if file `name` is executable under any of these conditions:
 /// - extension is in $PATHEXT and `name` is executable
 /// - result of any $PATHEXT extension appended to `name` is executable
 static bool is_executable_ext(const char *name, char **abspath)
   FUNC_ATTR_NONNULL_ARG(1)
 {
-  const bool is_unix_shell = strstr(path_tail(p_sh), "powershell") == NULL
-                             && strstr(path_tail(p_sh), "pwsh") == NULL
-                             && strstr(path_tail(p_sh), "sh") != NULL;
+  const bool unix_shell = is_unix_shell();
   char *nameext = strrchr(name, '.');
   size_t nameext_len = nameext ? strlen(nameext) : 0;
   xstrlcpy(os_buf, name, sizeof(os_buf));
@@ -326,7 +334,7 @@ static bool is_executable_ext(const char *name, char **abspath)
       bool in_pathext = nameext_len == ext_len
                         && 0 == mb_strnicmp(nameext, ext, ext_len);
 
-      if (((in_pathext || is_unix_shell) && is_executable(name, abspath))
+      if (((in_pathext || unix_shell) && is_executable(name, abspath))
           || is_executable(os_buf, abspath)) {
         return true;
       }
@@ -337,6 +345,7 @@ static bool is_executable_ext(const char *name, char **abspath)
 }
 #else
 # define is_executable_ext is_executable
+# define is_unix_shell() false
 #endif
 
 #ifdef MSWIN
@@ -374,6 +383,86 @@ static bool may_have_executable(const char *name)
 # define may_have_executable(name) true
 #endif
 
+/// Results of $PATH searches, remembered while Nvim starts. See os_exe_cache().
+static struct {
+  char *env;       ///< $PATH and $PATHEXT the results are for, NULL: nothing is remembered.
+  garray_T found;  ///< "\n", and for each result: name "\t" path "\n". The path is empty if no
+                   ///< absolute directory in $PATH has it.
+} exe_cache;
+
+static char *exe_cache_env(void)
+{
+  char *path = os_getenv("PATH");
+  char *pathext = os_getenv("PATHEXT");
+  const size_t size = (path ? strlen(path) : 0) + (pathext ? strlen(pathext) : 0) + 2;
+  char *env = xmalloc(size);
+  snprintf(env, size, "%s\n%s", path ? path : "", pathext ? pathext : "");
+  xfree(path);
+  xfree(pathext);
+  return env;
+}
+
+/// Starts or stops remembering $PATH searches.
+///
+/// The caller makes sure that the results are still right: that the directories in $PATH have not
+/// changed. Not upstream, see |vim.loader.bundle()|.
+///
+/// @param found  Results of an earlier Nvim (see `exe_cache.found`), or "". NULL to stop.
+///
+/// @return [allocated] When it stops: these results and the new ones. NULL if it was off.
+char *os_exe_cache(const char *found)
+{
+  char *rv = NULL;
+  if (exe_cache.env != NULL) {
+    XFREE_CLEAR(exe_cache.env);
+    rv = exe_cache.found.ga_data;
+    exe_cache.found.ga_data = NULL;
+  }
+  if (found == NULL) {
+    return rv;
+  }
+  xfree(rv);
+  exe_cache.env = exe_cache_env();
+  ga_init(&exe_cache.found, 1, 1024);
+  ga_concat(&exe_cache.found, *found == NUL ? "\n" : found);
+  ga_append(&exe_cache.found, NUL);
+  exe_cache.found.ga_len--;
+  return NULL;
+}
+
+/// Gets what is known about `name`.
+///
+/// @return [allocated] Full path, "" if no absolute directory in $PATH has it, NULL if not known.
+static char *exe_cache_get(const char *name)
+  FUNC_ATTR_NONNULL_ALL
+{
+  const size_t size = strlen(name) + 3;
+  char *key = xmalloc(size);
+  snprintf(key, size, "\n%s\t", name);
+  const char *found = strstr(exe_cache.found.ga_data, key);
+  xfree(key);
+  if (found == NULL) {
+    return NULL;
+  }
+  found += size - 1;
+  return xmemdupz(found, (size_t)(xstrchrnul(found, '\n') - found));
+}
+
+static void exe_cache_add(const char *name, const char *path)
+  FUNC_ATTR_NONNULL_ALL
+{
+  if (strpbrk(name, "\t\n") != NULL || strpbrk(path, "\t\n") != NULL) {
+    return;
+  }
+  garray_T *const ga = &exe_cache.found;
+  ga_concat(ga, name);
+  ga_concat(ga, "\t");
+  ga_concat(ga, path);
+  ga_concat(ga, "\n");
+  ga_append(ga, NUL);
+  ga->ga_len--;
+}
+
 /// Checks if a file is in `$PATH` and is executable.
 ///
 /// @param[in]  name  Filename to check.
@@ -407,6 +496,21 @@ static bool is_executable_in_path(const char *name, char **abspath)
   const size_t bufsize = strlen(name) + strlen(path) + 2;
   char *buf = xmalloc(bufsize);
 
+  bool use_cache = exe_cache.env != NULL && !is_unix_shell();
+  if (use_cache) {
+    char *env = exe_cache_env();
+    use_cache = strequal(env, exe_cache.env);
+    xfree(env);
+  }
+  // NULL: not known, look in every directory.
+  char *known = use_cache ? exe_cache_get(name) : NULL;
+  if (known != NULL && *known != NUL && !is_executable(known, NULL)) {
+    XFREE_CLEAR(known);  // Removed since.
+    use_cache = false;
+  }
+  char *exe = NULL;
+  bool found_in_cwd = false;
+
   // Walk through all entries in $PATH to check if "name" exists there and
   // is an executable file.
   char *p = path;
@@ -416,9 +520,18 @@ static bool is_executable_in_path(const char *name, char **abspath)
 
     // Combine the $PATH segment with `name`.
     xmemcpyz(buf, p, (size_t)(e - p));
+    // Depends on the current directory, so it is never remembered.
+    const bool is_relative = !path_is_absolute(buf) || *buf == '~';
     (void)append_path(buf, name, bufsize);
 
-    if (may_have_executable(buf) && is_executable_ext(buf, abspath)) {
+    if (known != NULL && !is_relative) {
+      if (*known != NUL && strncmp(known, buf, strlen(buf)) == 0) {
+        exe = xstrdup(known);
+        rv = true;
+        goto end;
+      }
+    } else if (may_have_executable(buf) && is_executable_ext(buf, &exe)) {
+      found_in_cwd = is_relative;
       rv = true;
       goto end;
     }
@@ -432,6 +545,15 @@ static bool is_executable_in_path(const char *name, char **abspath)
   }
 
 end:
+  if (use_cache && known == NULL && !found_in_cwd) {
+    exe_cache_add(name, rv ? exe : "");
+  }
+  if (rv && abspath != NULL) {
+    *abspath = exe;
+  } else {
+    xfree(exe);
+  }
+  xfree(known);
   xfree(buf);
   xfree(path);
   xfree(path_env);

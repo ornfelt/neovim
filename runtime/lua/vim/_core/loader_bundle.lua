@@ -6,11 +6,16 @@
 --- through the filter drivers (Defender). With the bundle a start opens one file; each source file is
 --- still checked by its size and mtime, so an edited file is picked up at once.
 ---
+--- It also remembers where programs were found: a config that looks for 20 language servers with
+--- |exepath()| searches $PATH for tens of milliseconds. The results are used only while Nvim starts,
+--- and only if no directory in $PATH has changed since (a new or removed file changes its mtime).
+---
 --- File: "<VERSION>,<Lua version>,<index size>,<chunks size>\0" .. index (mpack) .. chunks.
---- Index: path -> { size, mtime sec, mtime nsec, offset, length }.
+--- Index: { files = path -> { size, mtime sec, mtime nsec, offset, length },
+---          path_state = see path_state(), exes = see os_exe_cache() }.
 local uv = vim.uv
 
-local VERSION = 1
+local VERSION = 2
 local LUA_VERSION = jit and jit.version or _VERSION
 local FILE_NAME = 'start.bundle'
 -- After startup: the config's own deferred work has loaded its modules by then.
@@ -31,6 +36,19 @@ local entries = {} --- @type table<string, vim.loader.BundleEntry>
 local chunks = '' --- @type string
 local checked = {} --- @type table<string, true> entries known to match their source
 local dirty = false
+local path_state --- @type string what `exes` depends on
+local exes = '' --- @type string results of $PATH searches
+
+--- @return string changes when a search of $PATH may give another result
+local function get_path_state()
+  local path = vim.env.PATH or ''
+  local parts = { path, vim.env.PATHEXT or '' }
+  for dir in vim.gsplit(path, vim.fn.has('win32') == 1 and ';' or ':', { plain = true }) do
+    local stat = uv.fs_stat(dir)
+    parts[#parts + 1] = stat and ('%d.%d'):format(stat.mtime.sec, stat.mtime.nsec) or '-'
+  end
+  return table.concat(parts, '\n')
+end
 
 --- @param e vim.loader.BundleEntry
 --- @param stat vim.loader.CacheHash
@@ -65,13 +83,22 @@ local function read()
   end
   local ok, index = pcall(vim.mpack.decode, data:sub(head_end + 1, head_end + index_len))
   if ok and type(index) == 'table' then
-    entries = index
+    entries = index.files
+    if index.path_state == path_state then
+      exes = index.exes
+    end
     chunks = data:sub(head_end + index_len + 1)
   end
 end
 
 --- Writes the bundle, if this Nvim loaded something that is not in it.
 function M.save()
+  -- From now on $PATH is searched as usual.
+  local found = vim._exe_cache()
+  if found and found ~= exes then
+    exes = found
+    dirty = true
+  end
   if not dirty then
     return
   end
@@ -90,7 +117,7 @@ function M.save()
       offset = offset + #chunk
     end
   end
-  local packed = vim.mpack.encode(index)
+  local packed = vim.mpack.encode({ files = index, path_state = path_state, exes = exes })
   local head = table.concat({ VERSION, LUA_VERSION, #packed, offset }, ',') .. '\0'
   local data = head .. packed .. table.concat(parts)
 
@@ -112,7 +139,9 @@ function M.start(dir)
     return
   end
   path = dir .. '/' .. FILE_NAME
+  path_state = get_path_state()
   read()
+  vim._exe_cache(exes)
 
   local group = vim.api.nvim_create_augroup('nvim.loader.bundle', {})
   vim.api.nvim_create_autocmd('VimEnter', {
