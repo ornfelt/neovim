@@ -2,7 +2,8 @@
 local t = require('test.testutil')
 local n = require('test.functional.testnvim')()
 
-local describe, it, before_each = t.describe, t.it, t.before_each
+local describe, it, before_each, setup, teardown, finally =
+  t.describe, t.it, t.before_each, t.setup, t.teardown, t.finally
 local exec_lua = n.exec_lua
 local command = n.command
 local clear = n.clear
@@ -77,6 +78,24 @@ describe('vim.loader', function()
   end)
 
   describe('bundle()', function()
+    -- Not the user's cache: these tests delete and replace the bundle.
+    local cache_env = 'XDG_CACHE_HOME'
+    local old_cache = vim.uv.os_getenv(cache_env)
+    local cache = vim.fs.normalize(t.tmpname(false))
+    setup(function()
+      t.mkdir(cache)
+      vim.uv.os_setenv(cache_env, cache)
+    end)
+    teardown(function()
+      n.check_close()
+      if old_cache then
+        vim.uv.os_setenv(cache_env, old_cache)
+      else
+        vim.uv.os_unsetenv(cache_env)
+      end
+      n.rmdir(cache)
+    end)
+
     --- Starts Nvim with the bundle on, loads the file and quits, which writes the bundle.
     --- @param file string
     --- @return integer result, integer opened how many cache files of single modules were read
@@ -173,7 +192,9 @@ describe('vim.loader', function()
       --- @return string found directory of the program, '' if it was not found
       --- @return boolean remembered
       local function find(path)
-        clear({ env = { PATH = table.concat(path, is_win and ';' or ':') } })
+        clear({
+          env = { PATH = table.concat(path, is_win and ';' or ':'), [cache_env] = cache },
+        })
         local rv = exec_lua(function()
           vim.fn.chdir(cwd)
           vim.loader.bundle()
@@ -225,7 +246,7 @@ describe('vim.loader', function()
         t.write_file(root .. dir .. '/' .. program, '')
         vim.uv.fs_chmod(root .. dir .. '/' .. program, 493)
       end
-      clear({ env = { PATH = root .. '/2' } })
+      clear({ env = { PATH = root .. '/2', [cache_env] = cache } })
       local exe = exec_lua(function()
         vim._exe_cache(('\nXprogram\t%s\n'):format(root .. '/1/' .. program))
         return vim.fn.exepath('Xprogram')
