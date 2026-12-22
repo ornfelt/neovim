@@ -40,6 +40,7 @@
 #include "nvim/mbyte_defs.h"
 #include "nvim/memline.h"
 #include "nvim/memory.h"
+#include "nvim/os/fs.h"
 #include "nvim/pos_defs.h"
 #include "nvim/regexp.h"
 #include "nvim/regexp_defs.h"
@@ -682,6 +683,19 @@ static int nlua_with(lua_State *L)
   return rets;
 }
 
+/// Starts (with the results of an earlier Nvim, or "") or stops remembering $PATH searches.
+/// When it stops, returns the results. See os_exe_cache().
+static int nlua_exe_cache(lua_State *const lstate)
+{
+  char *found = os_exe_cache(luaL_optstring(lstate, 1, NULL));
+  if (found == NULL) {
+    return 0;
+  }
+  lua_pushstring(lstate, found);
+  xfree(found);
+  return 1;
+}
+
 // Access to internal functions. For use in runtime/
 static void nlua_state_add_internal(lua_State *const lstate)
 {
@@ -699,6 +713,9 @@ static void nlua_state_add_internal(lua_State *const lstate)
 
   lua_pushcfunction(lstate, &nlua_with);
   lua_setfield(lstate, -2, "_with_c");
+
+  lua_pushcfunction(lstate, &nlua_exe_cache);
+  lua_setfield(lstate, -2, "_exe_cache");
 }
 
 void nlua_state_add_stdlib(lua_State *const lstate, bool is_thread)

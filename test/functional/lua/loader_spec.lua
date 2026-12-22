@@ -148,6 +148,84 @@ describe('vim.loader', function()
       end
       eq({ 3, 0 }, { load_in_new_session(tmp) })
     end)
+
+    it('remembers where programs are until a directory in $PATH changes', function()
+      local is_win = t.is_os('win')
+      local program = 'Xprogram' .. (is_win and '.cmd' or '')
+      local root = vim.fs.normalize(t.tmpname(false))
+      local dir1, dir2, cwd = root .. '/1', root .. '/2', root .. '/cwd'
+      for _, dir in ipairs({ root, dir1, dir2, cwd }) do
+        t.mkdir(dir)
+      end
+      finally(function()
+        n.rmdir(root)
+      end)
+      local function add_program(dir)
+        t.write_file(dir .. '/' .. program, '')
+        vim.uv.fs_chmod(dir .. '/' .. program, 493)
+      end
+
+      --- Looks for the program in a new session.
+      --- @param path string[]
+      --- @return string found directory of the program, '' if it was not found
+      --- @return boolean remembered
+      local function find(path)
+        clear({ env = { PATH = table.concat(path, is_win and ';' or ':') } })
+        local rv = exec_lua(function()
+          vim.fn.chdir(cwd)
+          vim.loader.bundle()
+          local known = vim._exe_cache() or ''
+          vim._exe_cache(known)
+          local exe = vim.fn.exepath('Xprogram')
+          assert(vim.fn.executable('Xprogram') == (exe == '' and 0 or 1))
+          return {
+            exe == '' and '' or vim.fs.dirname(vim.fs.normalize(exe)),
+            known:find('\nXprogram\t', 1, true) ~= nil,
+          }
+        end)
+        n.expect_exit(command, 'qall!')
+        return unpack(rv)
+      end
+
+      os.remove(bundle_path())
+      eq({ '', false }, { find({ dir1, dir2 }) })
+      eq({ '', true }, { find({ dir1, dir2 }) })
+      add_program(dir2)
+      eq({ dir2, false }, { find({ dir1, dir2 }) })
+      eq({ dir2, true }, { find({ dir1, dir2 }) })
+      add_program(dir1)
+      eq({ dir1, false }, { find({ dir1, dir2 }) })
+      eq({ dir1, true }, { find({ dir1, dir2 }) })
+      eq({ dir2, false }, { find({ dir2, dir1 }) }) -- another $PATH
+      os.remove(dir2 .. '/' .. program)
+      eq({ dir1, false }, { find({ dir2, dir1 }) })
+
+      -- An empty directory in $PATH is the current one: always looked at, never remembered.
+      eq({ dir1, false }, { find({ dir2, '', dir1 }) })
+      eq({ dir1, true }, { find({ dir2, '', dir1 }) })
+      add_program(cwd)
+      eq({ cwd, true }, { find({ dir2, '', dir1 }) })
+      os.remove(cwd .. '/' .. program)
+      eq({ dir1, true }, { find({ dir2, '', dir1 }) })
+    end)
+
+    it('searches $PATH as usual after startup', function()
+      clear()
+      eq(
+        { true, true },
+        exec_lua(function()
+          vim.loader.bundle()
+          require('vim._core.loader_bundle').save()
+          local off = vim._exe_cache() == nil
+          -- $PATH changed while Nvim starts.
+          vim._exe_cache('\nXprogram\t\n')
+          vim.env.PATH = vim.fs.dirname(vim.v.progpath)
+          vim._exe_cache('\nnvim\t\n')
+          vim.env.PATH = vim.env.PATH .. (vim.fn.has('win32') == 1 and ';' or ':')
+          return { off, vim.fn.executable('nvim') == 1 }
+        end)
+      )
+    end)
   end)
 
   it('does not read a partially written cache file', function()
