@@ -97,6 +97,8 @@ typedef struct {
   bool pack_inserted;
   TriState has_lua;
   size_t pos_in_rtp;
+  bool lsp_checked;  ///< has_lsp is known.
+  bool has_lsp;  ///< Has a "lsp" directory. Only used while Nvim starts.
 } SearchPathItem;
 
 typedef kvec_t(SearchPathItem) RuntimeSearchPath;
@@ -552,6 +554,32 @@ static void runtime_search_path_unref(RuntimeSearchPath path, const int *ref)
   }
 }
 
+/// Checks if `item` certainly has no file `name`: it is in "lua" or "lsp", which most directories
+/// in 'runtimepath' do not have. A config that sets up 20 language servers looks for 60 such files.
+///
+/// Only while Nvim starts: later the directory may have been created.
+static bool runtime_item_lacks(SearchPathItem *item, const char *name)
+  FUNC_ATTR_NONNULL_ALL
+{
+  const bool in_lua = strncmp(name, "lua/", 4) == 0;
+  if (starting == 0 || !(in_lua || strncmp(name, "lsp/", 4) == 0) || !os_fast_start()
+      || strpbrk(name, "\t ") != NULL || strstr(name, "..") != NULL) {
+    return false;
+  }
+  if (in_lua ? item->has_lua == kNone : !item->lsp_checked) {
+    char *dir = concat_fnames(item->path, in_lua ? "lua" : "lsp", true);
+    const bool exists = os_isdir(dir);
+    xfree(dir);
+    if (in_lua) {
+      item->has_lua = exists;
+    } else {
+      item->has_lsp = exists;
+      item->lsp_checked = true;
+    }
+  }
+  return in_lua ? item->has_lua == kFalse : !item->has_lsp;
+}
+
 /// Find the file "name" in all directories in "path" and invoke
 /// "callback(fname, cookie)".
 /// "name" can contain wildcards.
@@ -592,6 +620,8 @@ static int do_in_cached_path(char *name, int flags, DoInRuntimepathCB callback, 
 
     if (name == NULL) {
       (*callback)(1, &item.path, do_all, cookie);
+    } else if (runtime_item_lacks(&kv_A(path, j), name)) {
+      continue;
     } else if (buflen + strlen(name) + 2 < MAXPATHL) {
       STRCPY(buf, item.path);
       add_pathsep(buf);

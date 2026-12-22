@@ -432,3 +432,55 @@ describe('runtime:', function()
     eq('ccomplete#Complete', eval('&omnifunc'))
   end)
 end)
+
+describe('nvim_get_runtime_file() while Nvim starts', function()
+  local root = vim.fs.normalize(t.tmpname(false))
+
+  after_each(function()
+    n.rmdir(root)
+  end)
+
+  it('finds the same with and without $NVIM_FAST_START', function()
+    for _, dir in ipairs({ '', '/both', '/both/lua', '/both/lsp', '/lsp', '/lsp/lsp', '/none' }) do
+      t.mkdir(root .. dir)
+    end
+    for _, file in ipairs({ 'both/lua/x.lua', 'both/lsp/x.lua', 'lsp/lsp/x.lua', 'none/x.lua' }) do
+      write_file(root .. '/' .. file, 'return 1')
+    end
+    local names = { 'lsp/x.lua', 'lua/x.lua', 'lsp/*.lua', 'lsp/y.lua', 'lsp/x.lua x.lua' }
+    vim.list_extend(names, { 'lsp/x.lua lua/x.lua', 'lsp/../x.lua', 'lsp/', 'x.lua' })
+    write_file(
+      root .. '/startup.lua',
+      ([[
+        local root = %q
+        vim.o.runtimepath = root .. '/both,' .. root .. '/none'
+        vim.api.nvim_get_runtime_file('lsp/x.lua', true)
+        vim.opt.runtimepath:append(root .. '/lsp')
+        function _G.find()
+          local rv = {}
+          for _, name in ipairs(%s) do
+            rv[name] = vim.api.nvim_get_runtime_file(name, true)
+          end
+          return rv
+        end
+        _G.starting = _G.find()
+      ]]):format(root, vim.inspect(names))
+    )
+
+    --- @param fast_start string
+    local function start(fast_start)
+      local args = { '--cmd', 'luafile ' .. root .. '/startup.lua' }
+      clear({ args = args, env = { NVIM_FAST_START = fast_start } })
+      return n.exec_lua('return _G.starting')
+    end
+    local expected = start('0')
+    eq(2, #expected['lsp/x.lua'])
+    eq(1, #expected['lua/x.lua'])
+    eq(expected, start('1'))
+
+    -- Directories created later are found.
+    t.mkdir(root .. '/none/lsp')
+    write_file(root .. '/none/lsp/x.lua', 'return 1')
+    eq(3, #n.exec_lua('return _G.find()')['lsp/x.lua'])
+  end)
+end)
