@@ -9,17 +9,19 @@
 --- It also remembers where programs were found: a config that looks for 20 language servers with
 --- |exepath()| searches $PATH for tens of milliseconds. The results are used only while Nvim starts,
 --- and only if no directory in $PATH has changed since (a new or removed file changes its mtime).
+--- Another shell may have another $PATH, so the results are kept for the last few.
 ---
 --- File: "<VERSION>,<Lua version>,<index size>,<chunks size>\0" .. index (mpack) .. chunks.
 --- Index: { files = path -> { size, mtime sec, mtime nsec, offset, length },
----          path_state = see path_state(), exes = see os_exe_cache() }.
+---          searches = vim.loader.BundleSearches[], newest first }.
 local uv = vim.uv
 
-local VERSION = 2
+local VERSION = 3
 local LUA_VERSION = jit and jit.version or _VERSION
 local FILE_NAME = 'start.bundle'
 -- After startup: the config's own deferred work has loaded its modules by then.
 local SAVE_DELAY_MS = 1000
+local MAX_SEARCHES = 5
 
 local M = {}
 
@@ -36,18 +38,25 @@ local entries = {} --- @type table<string, vim.loader.BundleEntry>
 local chunks = '' --- @type string
 local checked = {} --- @type table<string, true> entries known to match their source
 local dirty = false
-local path_state --- @type string what `exes` depends on
-local exes = '' --- @type string results of $PATH searches
+local current --- @type vim.loader.BundleSearches of this Nvim's $PATH
+local others = {} --- @type vim.loader.BundleSearches[] of other $PATHs
 
---- @return string changes when a search of $PATH may give another result
-local function get_path_state()
-  local path = vim.env.PATH or ''
-  local parts = { path, vim.env.PATHEXT or '' }
-  for dir in vim.gsplit(path, vim.fn.has('win32') == 1 and ';' or ':', { plain = true }) do
+--- Results of $PATH searches.
+--- @class vim.loader.BundleSearches
+--- @field env string $PATH and $PATHEXT
+--- @field dirs string mtimes of the directories in $PATH: the results are right while they are the same
+--- @field exes string see os_exe_cache()
+
+--- @return vim.loader.BundleSearches without results
+local function new_searches()
+  local env_path = vim.env.PATH or ''
+  local mtimes = {} --- @type string[]
+  for dir in vim.gsplit(env_path, vim.fn.has('win32') == 1 and ';' or ':', { plain = true }) do
     local stat = uv.fs_stat(dir)
-    parts[#parts + 1] = stat and ('%d.%d'):format(stat.mtime.sec, stat.mtime.nsec) or '-'
+    mtimes[#mtimes + 1] = stat and ('%d.%d'):format(stat.mtime.sec, stat.mtime.nsec) or '-'
   end
-  return table.concat(parts, '\n')
+  local env = env_path .. '\n' .. (vim.env.PATHEXT or '')
+  return { env = env, dirs = table.concat(mtimes, ','), exes = '' }
 end
 
 --- @param e vim.loader.BundleEntry
@@ -84,8 +93,12 @@ local function read()
   local ok, index = pcall(vim.mpack.decode, data:sub(head_end + 1, head_end + index_len))
   if ok and type(index) == 'table' then
     entries = index.files
-    if index.path_state == path_state then
-      exes = index.exes
+    for _, s in ipairs(index.searches) do
+      if s.env ~= current.env then
+        others[#others + 1] = s
+      elseif s.dirs == current.dirs then
+        current = s
+      end
     end
     chunks = data:sub(head_end + index_len + 1)
   end
@@ -95,8 +108,8 @@ end
 function M.save()
   -- From now on $PATH is searched as usual.
   local found = vim._exe_cache()
-  if found and found ~= exes then
-    exes = found
+  if found and found ~= current.exes then
+    current.exes = found
     dirty = true
   end
   if not dirty then
@@ -117,7 +130,8 @@ function M.save()
       offset = offset + #chunk
     end
   end
-  local packed = vim.mpack.encode({ files = index, path_state = path_state, exes = exes })
+  local searches = vim.list_extend({ current }, others, 1, MAX_SEARCHES - 1)
+  local packed = vim.mpack.encode({ files = index, searches = searches })
   local head = table.concat({ VERSION, LUA_VERSION, #packed, offset }, ',') .. '\0'
   local data = head .. packed .. table.concat(parts)
 
@@ -139,9 +153,9 @@ function M.start(dir)
     return
   end
   path = dir .. '/' .. FILE_NAME
-  path_state = get_path_state()
+  current = new_searches()
   read()
-  vim._exe_cache(exes)
+  vim._exe_cache(current.exes)
 
   local group = vim.api.nvim_create_augroup('nvim.loader.bundle', {})
   vim.api.nvim_create_autocmd('VimEnter', {
