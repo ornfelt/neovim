@@ -73,6 +73,83 @@ describe('vim.loader', function()
     )
   end)
 
+  describe('bundle()', function()
+    --- Starts Nvim with the bundle on, loads the file and quits, which writes the bundle.
+    --- @param file string
+    --- @return integer result, integer opened how many cache files of single modules were read
+    local function load_in_new_session(file)
+      clear()
+      local rv = exec_lua(function()
+        local opened = 0
+        local fs_open = vim.uv.fs_open
+        vim.uv.fs_open = function(path, flags, ...)
+          if path:find('luac$') and flags == 'r' then
+            opened = opened + 1
+          end
+          return fs_open(path, flags, ...)
+        end
+        vim.loader.bundle()
+        vim.loader.enable()
+        return { loadfile(file)(), opened }
+      end)
+      n.expect_exit(command, 'qall!')
+      return unpack(rv)
+    end
+
+    local function bundle_path()
+      clear()
+      return exec_lua('return vim.fn.stdpath("cache") .. "/luac/start.bundle"')
+    end
+
+    it('loads from one file, and notices a changed source', function()
+      os.remove(bundle_path())
+      local tmp = t.tmpname()
+      t.write_file(tmp, 'return 1')
+      eq({ 1, 1 }, { load_in_new_session(tmp) }) -- looked for a cache file, compiled the source
+      eq({ 1, 0 }, { load_in_new_session(tmp) }) -- from the bundle
+      t.write_file(tmp, 'return 22')
+      eq({ 22, 1 }, { load_in_new_session(tmp) })
+      eq({ 22, 0 }, { load_in_new_session(tmp) })
+    end)
+
+    it('works when another Nvim creates the cache directory at the same time', function()
+      clear()
+      eq(
+        true,
+        exec_lua(function()
+          local mkdir = vim.fn.mkdir
+          vim.fn.mkdir = function(...)
+            vim.fn.mkdir = mkdir
+            mkdir(...)
+            error('Vim:E739: Cannot create directory: file already exists')
+          end
+          vim.loader.bundle()
+          vim.loader.enable()
+          return vim.loader.enabled
+        end)
+      )
+    end)
+
+    it('ignores a damaged file and drops removed sources', function()
+      local bundle = bundle_path()
+      local tmp, gone = t.tmpname(), t.tmpname()
+      t.write_file(tmp, 'return 3')
+      t.write_file(gone, 'return 4')
+      load_in_new_session(gone)
+      eq(true, t.read_file(bundle):find(vim.fs.normalize(gone), 1, true) ~= nil)
+      os.remove(gone)
+      load_in_new_session(tmp)
+      eq(nil, t.read_file(bundle):find(vim.fs.normalize(gone), 1, true))
+
+      local data = t.read_file(bundle)
+      for _, damaged in ipairs({ '', 'x', data:sub(1, #data - 1), ('\0'):rep(#data) }) do
+        t.write_file(bundle, damaged)
+        eq(3, (load_in_new_session(tmp)))
+      end
+      eq({ 3, 0 }, { load_in_new_session(tmp) })
+    end)
+  end)
+
   it('does not read a partially written cache file', function()
     local tmp = t.tmpname()
     t.write_file(tmp, 'return 1')
