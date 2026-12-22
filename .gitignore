@@ -17,6 +17,7 @@ compile_commands.json
 /zig-out/
 /zig-pkg/
 /.deps/
+/build-fast-start/
 /tmp/
 /.clangd/
 /.cache/clangd/
