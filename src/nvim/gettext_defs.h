@@ -2,7 +2,13 @@
 
 #ifdef HAVE_WORKING_LIBINTL
 # include <libintl.h>  // IWYU pragma: export
-# define _(x) gettext(x)  // NOLINT(bugprone-reserved-identifier)
+# ifdef MSWIN
+#  include <stdbool.h>
+extern bool no_translations;
+#  define _(x) (no_translations ? (char *)(x) : gettext(x))  // NOLINT(bugprone-reserved-identifier)
+# else
+#  define _(x) gettext(x)  // NOLINT(bugprone-reserved-identifier)
+# endif
 // XXX do we actually need this?
 # ifdef gettext_noop
 #  define N_(x) gettext_noop(x)

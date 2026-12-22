@@ -895,3 +895,15 @@ describe('autocmd', function()
     eq(0, fn.exists([[#User#Foo/Bar]]))
   end)
 end)
+
+it('autocommand messages are the same with and without $NVIM_FAST_START', function()
+  --- @param fast_start string
+  local function message(fast_start)
+    clear({ env = { NVIM_FAST_START = fast_start, LANG = 'en_US.UTF-8' } })
+    command('autocmd User Xtest throw "oops"')
+    return t.pcall_err(command, 'doautocmd User Xtest')
+  end
+  local expected = message('0')
+  matches('User Autocommands for "Xtest"', expected)
+  eq(expected, message('1'))
+end)

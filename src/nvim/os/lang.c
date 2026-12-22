@@ -25,6 +25,7 @@
 #include "nvim/memory.h"
 #include "nvim/message.h"
 #include "nvim/option.h"
+#include "nvim/os/fs.h"
 #include "nvim/os/lang.h"
 #include "nvim/os/os.h"
 #include "nvim/os/shell.h"
@@ -116,6 +117,14 @@ void set_lang_var(void)
   set_vim_var_string(VV_COLLATE, loc, -1);
 }
 
+#if defined(HAVE_WORKING_LIBINTL) && defined(MSWIN)
+/// Nvim was installed without translations: "_()" does not call gettext().
+///
+/// On Windows gettext() asks for all the system's locales each time if $LANG is set: 5 ms at first,
+/// then 0.1 ms, and Nvim translates a message for each autocommand it runs.
+bool no_translations = false;
+#endif
+
 /// Setup to use the current locale (for ctype() and many other things).
 void init_locale(void)
 {
@@ -133,6 +142,9 @@ void init_locale(void)
   tail = path_tail(localepath);
   xstrlcpy(tail, "share/locale",
            sizeof(localepath) - (size_t)(tail - localepath));
+#if defined(HAVE_WORKING_LIBINTL) && defined(MSWIN)
+  no_translations = os_fast_start() && !os_isdir(localepath);
+#endif
   bindtextdomain(PROJECT_NAME, localepath);
   textdomain(PROJECT_NAME);
   TIME_MSG("locale set");
