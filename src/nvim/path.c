@@ -1919,6 +1919,14 @@ char *fix_fname(const char *fname)
 void path_fix_case(char *name)
   FUNC_ATTR_NONNULL_ALL
 {
+#ifdef MSWIN
+  // Only the part after the last "/" is fixed below, by listing its directory. If that part has a
+  // backslash it is not a file name, and nothing in the directory matches.
+  const char *const last_slash = strrchr(name, '/');
+  if (strchr(last_slash != NULL ? last_slash : name, '\\') != NULL && os_fast_start()) {
+    return;
+  }
+#endif
   FileInfo file_info;
   if (!os_fileinfo_link(name, &file_info)) {
     return;
