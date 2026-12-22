@@ -65,6 +65,9 @@ local fs_stat_cache
 --- @type table<string, table<string,vim.loader.ModuleInfo>?>
 local indexed = {}
 
+--- @type table? vim._core.loader_bundle, see M.bundle()
+local bundle
+
 --- @param path string
 --- @return uv.fs_stat.result?
 local function fs_stat_cached(path)
@@ -265,6 +268,10 @@ end
 local function loadfile_cached(filename, mode, env)
   local modpath = normalize(assert(filename))
   local stat = fs_stat_cached(modpath)
+  local bundled = bundle and stat and bundle.load(modpath, stat, mode, env)
+  if bundled then
+    return bundled
+  end
   local cname = cache_filename(modpath)
   if stat then
     local e_hash, e_chunk = read_cachefile(cname)
@@ -272,6 +279,9 @@ local function loadfile_cached(filename, mode, env)
       -- found in cache and up to date
       local chunk, err = load(e_chunk, '@' .. modpath, mode, env)
       if not (err and err:find('cannot load incompatible bytecode', 1, true)) then
+        if bundle and chunk then
+          bundle.add(modpath, stat, e_chunk)
+        end
         return chunk, err
       end
     end
@@ -280,6 +290,9 @@ local function loadfile_cached(filename, mode, env)
   local chunk, err = _loadfile(modpath, mode, env)
   if chunk and stat then
     write_cachefile(cname, stat, chunk)
+    if bundle then
+      bundle.add(modpath, stat, string.dump(chunk))
+    end
   end
   return chunk, err
 end
@@ -468,6 +481,30 @@ function M.enable(enable)
       end
     end
     table.insert(loaders, 2, vim._load_package)
+  end
+end
+
+--- Not upstream: makes the loader keep every compiled chunk in one file as well, so that a start
+--- opens that file instead of a cache file per module. Meant for Windows, where opening files is
+--- slow. Changed source files are noticed as usual, by size and mtime. Call it before
+--- |vim.loader.enable()|, at the top of the config:
+---
+--- ```lua
+--- if vim.loader.bundle then
+---   vim.loader.bundle()
+--- end
+--- vim.loader.enable()
+--- ```
+---
+--- The file is "luac/start.bundle" in |stdpath()| "cache"; deleting it is always safe.
+---
+--- @since 0
+function M.bundle()
+  if not bundle then
+    -- May fail with E739 when another Nvim, starting at the same time, creates the directory.
+    pcall(vim.fn.mkdir, fs.abspath(M.path), 'p')
+    bundle = require('vim._core.loader_bundle')
+    bundle.start(M.path)
   end
 end
 
