@@ -79,6 +79,9 @@ $DepsList = 'cmake.deps\deps.txt'
 $VsArch = 'x64'
 # A running nvim locks its exe and dlls: they are renamed to this and deleted by a later build
 $AsideSuffix = '.locked-old'
+# The files an install wrote: cmake lists them in the build tree, and a copy goes into the install
+$ManifestName = 'install_manifest.txt'
+$InstalledManifest = Join-Path $InstallDir $ManifestName
 
 $HelpTokens = @('help', '-help', '--help', '/help', 'h', '-h', '--h', '/h', '/?', '-?')
 
@@ -115,6 +118,7 @@ function Show-Help {
     Write-Warn "  Building needs cmake, ninja, zig $ZigVersion (for libghostty) and Visual Studio (C++ workload);"
     Write-Warn '  any shell will do.'
     Write-Warn '  An nvim of the fork that is running keeps the old build until it is restarted.'
+    Write-Warn '  Files of the previous install that the new one no longer has are deleted; your own are kept.'
     Write-Warn "  To remove the fork (vim uses the servers again): Remove-Item -Recurse $InstallDir"
 }
 
@@ -134,6 +138,7 @@ $RepoPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSP
 
 $DepsDir = Join-Path $RepoPath "$BuildRoot\deps"
 $BuildDir = Join-Path $RepoPath "$BuildRoot\nvim"
+$BuildManifest = Join-Path $BuildDir $ManifestName
 # Written after a complete build of the dependencies: the hash of deps.txt they were built from
 $DepsStamp = Join-Path $DepsDir 'built-from.sha256'
 
@@ -185,7 +190,12 @@ if ($ShowCmd) {
         Show-CMake $NvimConfigure
         Show-CMake $NvimBuild
         Write-Host "# when the fork is running: Rename-Item '$ExePath' 'nvim.exe$AsideSuffix' (and the dlls it has loaded)"
+        Write-Host '# files of the previous install that the new one no longer has are deleted'
+        Write-Host "`$list = { Get-Content `$args -Encoding UTF8 -ErrorAction SilentlyContinue | ForEach-Object { `$_ -replace '[\\/]+', '\' } | Where-Object { `$_ -like '$InstallDir\*' } }"
+        Write-Host "`$old = & `$list '$InstalledManifest' '$BuildManifest'"
         Show-CMake $NvimInstall
+        Write-Host "`$new = & `$list '$BuildManifest'"
+        Write-Host "if (`$new) { `$old | Where-Object { `$_ -notin `$new } | Remove-Item -ErrorAction SilentlyContinue; `$new | Set-Content '$InstalledManifest' -Encoding UTF8 }"
     }
     if (-not $NoRun) { Write-Host "& '$ExePath' $(($Files | ForEach-Object { "'$_'" }) -join ' ')" }
     return
@@ -238,6 +248,34 @@ function Remove-OldAside {
         ForEach-Object { try { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction Stop } catch {} }
 }
 
+# The files in the install dir that a manifest lists; none when there is no manifest
+function Read-Manifest([string]$manifest) {
+    if (-not (Test-Path -LiteralPath $manifest)) { return }
+    # cmake writes C:\...\nvim-fork/share/nvim/runtime//tutor/...
+    Get-Content -LiteralPath $manifest -Encoding UTF8 | ForEach-Object { $_ -replace '[\\/]+', '\' } |
+        Where-Object { $_.StartsWith("$InstallDir\", [System.StringComparison]::OrdinalIgnoreCase) }
+}
+
+# cmake only adds and overwrites: a file neovim has dropped would stay, and nvim would still load
+# it. Only files of an earlier install ($before) are deleted, not e.g. a sysinit.vim of my own
+function Remove-Leftovers([string[]]$before) {
+    $installed = @(Read-Manifest $BuildManifest)
+    if (-not $installed.Count) { Write-Warn "No $BuildManifest; old files are not looked for."; return }
+    $current = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($file in $installed) { [void]$current.Add($file) }
+    $deleted = 0
+    $kept = @()
+    foreach ($file in $before) {
+        # Add: a file both manifests of $before list is looked at once
+        if (-not $current.Add($file) -or -not (Test-Path -LiteralPath $file -PathType Leaf)) { continue }
+        try { Remove-Item -LiteralPath $file -Force -ErrorAction Stop; $deleted++ }
+        catch { Write-Warn "Not deleted: $_"; $kept += $file }
+    }
+    if ($deleted) { Write-Info "Deleted $deleted file(s) of the previous install that this one no longer has." }
+    # Those that could not be deleted stay listed: the next build tries again
+    Set-Content -LiteralPath $InstalledManifest -Value ($installed + $kept) -Encoding UTF8
+}
+
 function Build-Fork {
     if (-not (Test-Checkout $RepoPath)) { throw "Not a neovim checkout: $RepoPath" }
     if (-not (Test-Path -LiteralPath (Join-Path $RepoPath $FastStartFile))) {
@@ -275,6 +313,8 @@ function Build-Fork {
     Remove-OldAside
     $moved = @(Move-LockedAside)
     if ($moved.Count) { Write-Warn 'The fork is running: that nvim keeps the old build until it is restarted.' }
+    # The build tree's own (cmake is about to replace it) covers an install from before the copy existed
+    $before = @(Read-Manifest $InstalledManifest) + @(Read-Manifest $BuildManifest)
     try {
         Write-Info "Installing in $InstallDir ..."
         $out = & cmake @NvimInstall
@@ -284,6 +324,7 @@ function Build-Fork {
         foreach ($m in $moved) { if (-not (Test-Path -LiteralPath $m.From)) { Move-Item -LiteralPath $m.To -Destination $m.From } }
         throw
     }
+    Remove-Leftovers $before
     Write-Ok "Installed: $((& $ExePath --version | Select-Object -First 1)) in $InstallDir"
 }
 
