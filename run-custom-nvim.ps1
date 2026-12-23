@@ -217,12 +217,14 @@ function Invoke-CMake([string]$what, [string[]]$words) {
 # Windows refuses to overwrite an exe or dll that is in use, but allows renaming it
 function Move-LockedAside {
     $moved = @()
+    # Per run: an nvim left open since an earlier build still holds the files that one renamed
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     if (-not (Test-Path -LiteralPath $InstallDir)) { return $moved }
     $binaries = @(Get-ChildItem -LiteralPath $InstallDir -Recurse -File | Where-Object { $_.Name -match "\.(exe|dll|so)$" })
     foreach ($file in $binaries) {
         try { [System.IO.File]::Open($file.FullName, 'Open', 'ReadWrite', 'None').Dispose() }
         catch {
-            $aside = "$($file.FullName).$PID$AsideSuffix"
+            $aside = "$($file.FullName).$stamp$AsideSuffix"
             Move-Item -LiteralPath $file.FullName -Destination $aside -Force -ErrorAction Stop
             $moved += @{ From = $file.FullName; To = $aside }
         }
