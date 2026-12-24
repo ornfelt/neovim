@@ -2671,11 +2671,13 @@ static void suggest_try_soundalike(suginfo_T *su)
   char salword[MAXWLEN];
 
   // Do this for all languages that support sound folding and for which a
-  // .sug file has been loaded.
+  // .sug file has been loaded.  Skip a language with an empty word tree,
+  // add_sound_suggest() looks up the good words in it.
   for (int lpi = 0; lpi < curwin->w_s->b_langp.ga_len; lpi++) {
     langp_T *lp = LANGP_ENTRY(curwin->w_s->b_langp, lpi);
     slang_T *slang = lp->lp_slang;
-    if (!GA_EMPTY(&slang->sl_sal) && slang->sl_sbyts != NULL) {
+    if (!GA_EMPTY(&slang->sl_sal) && slang->sl_sbyts != NULL
+        && slang->sl_fbyts != NULL) {
       // soundfold the bad word
       spell_soundfold(slang, su->su_fbadword, true, salword);
 

@@ -1646,4 +1646,31 @@ func Test_spell_sug_tree_count_words_empty_sugtree()
   bwipe!
 endfunc
 
+" A spell file with sound folding and a zero length LWORDTREE, with a suggest
+" file that does have a SUGWORDTREE: add_sound_suggest() looked up the word
+" numbers of the suggest file in the missing word tree.
+func Test_spell_sug_soundalike_empty_wordtree()
+  call mkdir('Xemptysal/spell', 'pR')
+  " VIMspell v50, SN_SAL("a" -> "A", "A" -> "A"), SN_SUGFILE(timestamp), SN_END,
+  " empty LWORDTREE, KWORDTREE and PREFIXTREE
+  let spl = eval('0z56494D7370656C6C3205000000000B00000201610141014101410B0000000008'
+        \ .. '0102030405060708FF000000000000000000000000')
+  " VIMsug v1, matching timestamp, SUGWORDTREE with word "A", SUGTABLE with one
+  " line for word number zero
+  let sug = 0z56494D7375670101020304050607080000000401410100000000010100
+  call writefile(spl, 'Xemptysal/spell/Xemptysal.utf-8.spl', 'b')
+  call writefile(sug, 'Xemptysal/spell/Xemptysal.utf-8.sug', 'b')
+
+  new
+  set runtimepath+=./Xemptysal
+  set spelllang=Xemptysal
+  set spell
+  call assert_equal('A', soundfold('a'))
+  " Unpatched: SEGV in add_sound_suggest().
+  call assert_equal([], spellsuggest('a'))
+
+  set spell& spelllang& runtimepath&
+  bwipe!
+endfunc
+
 " vim: shiftwidth=2 sts=2 expandtab
