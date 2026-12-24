@@ -2007,6 +2007,7 @@ static bool au_callback(const AutoCmd *ac, const AutoPatCmd *apc)
     typval_T argsin = TV_INITIAL_VALUE;
     typval_T rettv = TV_INITIAL_VALUE;
     callback_call(&callback, 0, &argsin, &rettv);
+    tv_clear(&rettv);
     return false;
   }
 }
