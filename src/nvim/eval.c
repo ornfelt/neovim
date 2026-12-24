@@ -661,6 +661,8 @@ int call_vim_function(const char *func, int argc, typval_T *argv, typval_T *rett
   int len = (int)strlen(func);
   partial_T *pt = NULL;
 
+  rettv->v_type = VAR_UNKNOWN;  // tv_clear() uses this.
+
   if (len >= 6 && !memcmp(func, "v:lua.", 6)) {
     func += 6;
     len = check_luafunc_name(func, false);
@@ -671,7 +673,6 @@ int call_vim_function(const char *func, int argc, typval_T *argv, typval_T *rett
     pt = get_vim_var_partial(VV_LUA);
   }
 
-  rettv->v_type = VAR_UNKNOWN;  // tv_clear() uses this.
   funcexe_T funcexe = FUNCEXE_INIT;
   funcexe.fe_firstline = curwin->w_cursor.lnum;
   funcexe.fe_lastline = curwin->w_cursor.lnum;
