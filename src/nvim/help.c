@@ -107,7 +107,7 @@ void ex_help(exarg_T *eap)
   char *allocated_arg = NULL;
   if (helpbang) {
     typval_T no_args[] = { { .v_type = VAR_UNKNOWN } };
-    typval_T rettv;
+    typval_T rettv = TV_INITIAL_VALUE;
     nlua_call_typval("vim._core.help", "resolve_tag", no_args, &rettv);
     if (rettv.v_type == VAR_STRING && rettv.vval.v_string != NULL && *rettv.vval.v_string != NUL) {
       allocated_arg = rettv.vval.v_string;  // takes ownership
@@ -338,7 +338,7 @@ int find_help_tags(const char *arg, int *num_matches, char ***matches, bool keep
     { .v_type = VAR_STRING, .vval.v_string = (char *)arg },
     { .v_type = VAR_UNKNOWN },
   };
-  typval_T rettv;
+  typval_T rettv = TV_INITIAL_VALUE;
   nlua_call_typval("vim._core.help", "escape_subject", tv_args, &rettv);
   if (rettv.v_type != VAR_STRING || rettv.vval.v_string == NULL) {
     tv_clear(&rettv);
