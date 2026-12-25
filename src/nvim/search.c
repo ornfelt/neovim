@@ -2814,6 +2814,9 @@ static void update_search_stat(int dirc, pos_T *pos, pos_T *cursor_pos, searchst
       chgtick = (int)buf_get_changedtick(curbuf);
       lbuf = curbuf;
       lastpos = p;
+    } else if (cnt == 0) {
+      // Without a match the reset counts don't belong to "lastpat".
+      XFREE_CLEAR(lastpat);
     }
   }
   stat->cur = cur;

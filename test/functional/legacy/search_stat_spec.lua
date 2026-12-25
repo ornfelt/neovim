@@ -226,4 +226,23 @@ describe('search stat', function()
     ]])
     eq(1, eval('searchcount(#{timeout: 1}).incomplete'))
   end)
+
+  it('is correct after counting another pattern without a match', function()
+    exec([[
+      set shortmess-=S
+      call setline(1, ['foo', 'bar', 'foo', 'foo'] + repeat([repeat('a', 100)], 10000))
+      let @/ = 'foo'
+    ]])
+    local function expect_count()
+      command('call cursor(1, 1)')
+      feed('n')
+      local stat = eval('searchcount(#{recompute: 0})')
+      eq({ 2, 3, 0 }, { stat.current, stat.total, stat.incomplete })
+    end
+    expect_count()
+    eq(0, eval([[searchcount(#{pattern: 'x'}).incomplete]]))
+    expect_count()
+    eq(1, eval([[searchcount(#{pattern: '\(a*\)*b', timeout: 1}).incomplete]]))
+    expect_count()
+  end)
 end)
