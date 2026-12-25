@@ -146,6 +146,16 @@ describe(':let', function()
       eq(true, api.nvim_get_option_value(o, {}))
     end
   end)
+
+  it('shows the invalid value for a Blob byte', function()
+    command('let b = 0z00')
+    for value, hex in pairs({ [256] = '100', [-1] = 'FFFFFFFFFFFFFFFF' }) do
+      local err = 'E1239: Invalid value for blob: 0x' .. hex
+      eq('Vim(let):' .. err, t.pcall_err(command, 'let b[0] = ' .. value))
+      eq('Vim(call):' .. err, t.pcall_err(command, ('call list2blob([%d])'):format(value)))
+    end
+    eq('0z00', eval('string(b)'))
+  end)
 end)
 
 describe(':let and :const', function()
