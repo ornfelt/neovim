@@ -166,6 +166,39 @@ describe('quickfix', function()
       (1 of 1): foobar                        |
     ]])
   end)
+
+  it("shows the entries when 'quickfixtextfunc' only sets a property of the list", function()
+    source([[
+      func Xqftf(info)
+        call setqflist([], 'a', {'id': a:info.id, 'context': 'ctx' .. a:info.start_idx})
+        return map(range(a:info.start_idx, a:info.end_idx), {_, v -> 'line ' .. v})
+      endfunc
+      set quickfixtextfunc=Xqftf
+      cgetexpr ['Xa:1:one', 'Xb:2:two']
+      copen
+    ]])
+    eq({ 'line 1', 'line 2' }, api.nvim_buf_get_lines(0, 0, -1, false))
+    eq('ctx1', fn.getqflist({ context = 0 }).context)
+
+    -- Append entries.
+    command("caddexpr ['Xc:3:three']")
+    eq({ 'line 1', 'line 2', 'line 3' }, api.nvim_buf_get_lines(0, 0, -1, false))
+    eq('ctx3', fn.getqflist({ context = 0 }).context)
+  end)
+
+  it("no use-after-free when 'quickfixtextfunc' sets new entries and an invalid index", function()
+    source([[
+      func Xqftf(info)
+        let items = [{'filename': 'Xx', 'lnum': 7, 'text': 'new'}]
+        call setqflist([], 'r', {'id': a:info.id, 'items': items, 'idx': 0})
+        return []
+      endfunc
+      set quickfixtextfunc=Xqftf
+      cgetexpr ['Xa:1:one', 'Xb:2:two']
+      copen
+    ]])
+    eq({ 'Xx|7| new' }, api.nvim_buf_get_lines(0, 0, -1, false))
+  end)
 end)
 
 it(':vimgrep can specify Unicode pattern without delimiters', function()

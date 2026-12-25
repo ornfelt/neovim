@@ -4476,6 +4476,7 @@ static void qf_fill_buffer(qf_list_T *qfl, buf_T *buf, qfline_T *old_last, int q
   if (qfl != NULL && qfl->qf_start != NULL) {
     const unsigned save_qfid = qfl->qf_id;
     const int save_changedtick = qfl->qf_changedtick;
+    const varnumber_T save_buf_changedtick = buf_get_changedtick(buf);
 
     char dirname[MAXPATHL];
     *dirname = NUL;
@@ -4500,10 +4501,18 @@ static void qf_fill_buffer(qf_list_T *qfl, buf_T *buf, qfline_T *old_last, int q
 
     // The 'quickfixtextfunc' function may have changed the list, then the
     // entries may have been freed and the buffer was already updated.
-    const bool list_changed = qfl->qf_id != save_qfid
-                              || qfl->qf_changedtick != save_changedtick;
+    const bool buf_updated = buf_get_changedtick(buf) != save_buf_changedtick;
+    if (!buf_updated
+        && (qfl->qf_id != save_qfid || qfl->qf_changedtick != save_changedtick)) {
+      // Only a property was set, e.g. the title or the context: the entries
+      // still need to be added.  Find the first one again, to be safe.
+      qfp = qfl->qf_start;
+      for (linenr_T i = 0; i < lnum && qfp != NULL; i++) {
+        qfp = qfp->qf_next;
+      }
+    }
 
-    while (!list_changed && lnum < qfl->qf_count) {
+    while (!buf_updated && qfp != NULL && lnum < qfl->qf_count) {
       char *qftf_str = NULL;
 
       // Use the text supplied by the user defined function (if any).
@@ -4531,7 +4540,7 @@ static void qf_fill_buffer(qf_list_T *qfl, buf_T *buf, qfline_T *old_last, int q
         qftf_li = TV_LIST_ITEM_NEXT(qftf_list, qftf_li);
       }
     }
-    if (old_last == NULL && !list_changed) {
+    if (old_last == NULL && !buf_updated) {
       // Delete the empty line which is now at the end
       ml_delete(lnum + 1);
     }
