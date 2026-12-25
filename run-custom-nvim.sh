@@ -3,7 +3,7 @@
 # installed under /usr/local or /usr. Both read the same config.
 #
 # It is built in .deps and build, as `make` does it, and not installed: `nvimswitch fork`
-# and ~/.zshrc (NVIM_FAST_START=1) start build/bin/nvim from there.
+# and `vim` in ~/.zshrc (NVIM_USE_FORK=1) start build/bin/nvim from there.
 # On Windows: run-custom-nvim.ps1
 #
 # Usage examples:
@@ -93,7 +93,8 @@ USAGE
   Options are matched case-insensitively.
   The first build downloads the dependencies. It needs cmake, a C compiler, gettext and
   zig $ZIG_VERSION (for libghostty); ninja is used when it is there.
-  The faster start (NVIM_FAST_START) is meant for Windows and off on Linux, see ~/.zshrc.
+  NVIM_USE_FORK=1 makes vim in ~/.zshrc start this build. NVIM_FAST_START only controls the
+  fork's faster start, which is meant for Windows. ~/.xinitrc sets both.
   An nvim that is running keeps the old build until it is restarted.
 USAGE
 }
