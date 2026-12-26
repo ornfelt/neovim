@@ -137,7 +137,7 @@ local function main()
           table.insert(co_author_lines, co_author_line)
         end
       end
-      for name, email in patch_file:gmatch('\nCo%-authored%-by: (.-) (<.->)\n') do
+      for name, email in patch_file:gmatch('\nCo%-authored%-by: (.-) (<.->)%f[\n]') do
         local co_author_line = ('Co-authored-by: %s %s'):format(mime_decode(name), email)
         if not vim.list_contains(co_author_lines, co_author_line) then
           table.insert(co_author_lines, co_author_line)
