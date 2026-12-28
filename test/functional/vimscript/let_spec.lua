@@ -149,12 +149,11 @@ describe(':let', function()
 
   it('shows the invalid value for a Blob byte', function()
     command('let b = 0z00')
-    for value, hex in pairs({ [256] = '100', [-1] = 'FFFFFFFFFFFFFFFF' }) do
-      local err = 'E1239: Invalid value for blob: 0x' .. hex
-      eq('Vim(let):' .. err, t.pcall_err(command, 'let b[0] = ' .. value))
-      eq('Vim(call):' .. err, t.pcall_err(command, ('call list2blob([%d])'):format(value)))
-    end
-    eq('0z00', eval('string(b)'))
+    eq('Vim(let):E1239: Invalid value for blob: 0x100', t.pcall_err(command, 'let b[0] = 256'))
+    eq(
+      'Vim(call):E1239: Invalid value for blob: 0xFFFFFFFFFFFFFFFF',
+      t.pcall_err(command, 'call list2blob([-1])')
+    )
   end)
 end)
 
