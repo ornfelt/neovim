@@ -82,6 +82,13 @@ describe('nvim.matchit', function()
     jump('%', { 3, 0 }, { 3, 0 })
   end)
 
+  it('ignores a match without text', function()
+    -- As in ftplugin/eiffel.vim.
+    command([[let b:match_words = '\%^:foo:bar,baz:qux']])
+    api.nvim_buf_set_lines(0, 0, -1, true, { '', '  baz', '  qux', 'bar' })
+    jump('%', { 2, 0 }, { 3, 2 })
+  end)
+
   it('works with operators, Visual mode and a count', function()
     command('setfiletype lua')
     local lines = { 'x if a then', 'else', 'end y' }

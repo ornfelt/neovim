@@ -144,7 +144,8 @@ local function find(dir)
   local around = ([[^.*\%%<%dc\zs%s\%%>%dc]]):format(col + 2, pattern, col + 1)
   local found = fn.matchstrpos(line, around)
   if found[2] < 0 then
-    found = fn.matchstrpos(line, pattern, col, 1)
+    -- A pattern such as "\%^" can match without any text, which is not a delimiter.
+    found = fn.matchstrpos(line, pattern .. ([[\%%>%dc]]):format(col + 1), col, 1)
   end
   local from, to = found[2], found[3] ---@type integer, integer
   if from < 0 then
