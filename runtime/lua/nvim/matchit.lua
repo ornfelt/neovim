@@ -205,18 +205,24 @@ end
 --- Moves the cursor to a delimiter, which is included after an operator.
 ---@param target [integer, integer]? (1,0)-indexed position
 ---@param end_col integer?
-local function move(target, end_col)
+---@param inclusive? boolean Include the delimiter in Visual mode.
+local function move(target, end_col, inclusive)
   if not target then
     return
   end
   local mode = api.nvim_get_mode().mode
+  local exclusive = vim.o.selection == 'exclusive'
   if mode:find('^no') then
+    inclusive = true
     if mode == 'no' then
       vim.cmd.normal({ 'v', bang = true })
     end
     local lnum, col = unpack(api.nvim_win_get_cursor(0)) ---@type integer, integer
     if target[1] > lnum or target[1] == lnum and target[2] > col then
       target[2] = assert(end_col)
+    elseif mode == 'no' and exclusive then
+      -- Start after the cursor, so that the character there is included.
+      vim.cmd.normal({ 'lo', bang = true })
     end
     api.nvim_win_set_cursor(0, target)
   else
@@ -224,6 +230,12 @@ local function move(target, end_col)
     api.nvim_win_set_cursor(0, target)
     if vim.o.foldopen:find('percent') then
       vim.cmd.normal({ 'zv', bang = true })
+    end
+  end
+  if inclusive and exclusive then
+    local from, to = fn.getpos('v'), fn.getpos('.')
+    if from[2] < to[2] or from[2] == to[2] and from[3] < to[3] then
+      vim.cmd.normal({ 'l', bang = true })
     end
   end
 end
@@ -234,7 +246,8 @@ function M.jump(dir)
   if vim.v.count > 0 then
     vim.cmd.normal({ vim.v.count .. '%', bang = true })
   else
-    move(find(dir))
+    local target, end_col = find(dir)
+    move(target, end_col, true)
   end
 end
 

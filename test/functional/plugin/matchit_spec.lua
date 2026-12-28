@@ -106,6 +106,25 @@ describe('nvim.matchit', function()
     eq({ 3, 0 }, api.nvim_win_get_cursor(0))
   end)
 
+  it("includes the delimiter if 'selection' is exclusive", function()
+    command('setfiletype lua | set selection=exclusive')
+    local function edit(keys, col)
+      api.nvim_buf_set_lines(0, 0, -1, true, { 'x (if a then end)' })
+      api.nvim_win_set_cursor(0, { 1, col })
+      feed(keys)
+      return api.nvim_get_current_line()
+    end
+    -- The same as without the plugin.
+    eq('x ', edit('d%', 2))
+    eq('x ', edit('d%', 16))
+    eq('x ', edit('v%d', 2))
+    eq('x )', edit('v%d', 16))
+    -- Words.
+    eq('x ()', edit('d%', 3))
+    eq('x (nd)', edit('v%d', 3))
+    eq('x (if a then ', edit('d]%', 13))
+  end)
+
   it('jumps to outer delimiters', function()
     command('setfiletype lua')
     local lines = { 'do', '  if a then', '    f(b, "if")', '  else', '    c()', '  end', 'end' }
