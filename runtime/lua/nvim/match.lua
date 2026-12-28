@@ -35,7 +35,9 @@ end
 ---@return [integer, integer]?
 local function find_in_tree(pos, open, close)
   local row, col = pos[1] - 1, pos[2]
-  local highlighter = vim.treesitter.highlighter.active[api.nvim_get_current_buf()]
+  -- Do not load treesitter if the buffer does not use it.
+  local highlighter = vim.b.ts_highlight
+    and vim.treesitter.highlighter.active[api.nvim_get_current_buf()]
   -- Do not wait for the parser.
   if not highlighter or not highlighter.tree:is_valid(false, { row, row + 1 }) then
     return
@@ -92,8 +94,11 @@ function M.get(pos, opts)
         return other[1] >= top and other[1] <= bot and other
       end
 
-      local view = fn.winsaveview()
-      fn.cursor(pos[1], col)
+      -- Restoring the view redraws the window, so do that only if the cursor has to move.
+      local view = not vim.deep_equal(pos, api.nvim_win_get_cursor(0)) and fn.winsaveview()
+      if view then
+        fn.cursor(pos[1], col)
+      end
       local names = names_at_cursor()
       local skip = '' ---@type string|fun(): boolean
       -- Allow matching within a string or comment when the cursor starts there.
@@ -107,12 +112,14 @@ function M.get(pos, opts)
         '\\V' .. open,
         '',
         '\\V' .. close,
-        char == open and 'W' or 'bW',
+        char == open and 'nW' or 'nbW',
         skip,
         char == open and bot or top,
         opts.timeout or 0
       )
-      fn.winrestview(view)
+      if view then
+        fn.winrestview(view)
+      end
       if not ok then
         error(found, 0)
       end

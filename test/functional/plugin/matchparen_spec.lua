@@ -65,6 +65,25 @@ describe('matchparen', function()
     eq({ 1, 1 }, count())
   end)
 
+  it('does not redraw the whole window', function()
+    api.nvim_buf_set_lines(0, 0, -1, false, { 'a', '(b)' })
+    n.exec_lua(function()
+      vim.api.nvim_set_decoration_provider(vim.api.nvim_create_namespace('test'), {
+        on_line = function(_, _, _, row)
+          table.insert(_G.rows, row)
+        end,
+      })
+      _G.rows = {}
+      vim.cmd.redraw()
+      _G.rows = {}
+    end)
+    feed('j')
+    command('redraw')
+    eq(1, #n.fn.getmatches())
+    -- The line above the match stays as it is.
+    eq(1, math.min(unpack(n.exec_lua('return _G.rows'))))
+  end)
+
   it('matches treesitter pairs in another window', function()
     api.nvim_buf_set_lines(0, 0, -1, false, { 'print(")(abc)")', '-- (comment)' })
     n.exec_lua(function()
