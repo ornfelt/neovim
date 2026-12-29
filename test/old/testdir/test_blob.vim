@@ -645,6 +645,26 @@ func Test_blob_map()
   call assert_fails('echo map(0z10, "a10")', 'E121:')
 endfunc
 
+" A filter(), map() or foreach() callback that unlocks the Blob and removes its
+" last byte: no index past the new end is visited.
+func Test_blob_filter_map_shrink()
+  for F in ['map', 'filter', 'foreach']
+    let g:fb = 0z00112233
+    let g:seen = []
+    func s:DropLast(i, v)
+      call add(g:seen, [a:i, len(g:fb)])
+      unlockvar g:fb
+      call remove(g:fb, -1)
+      return 1
+    endfunc
+    call call(F, [g:fb, function('s:DropLast')])
+    call assert_equal([[0, 4], [1, 3]], g:seen, F)
+    call assert_equal(F == 'map' ? 0z0101 : 0z0011, g:fb, F)
+    delfunc s:DropLast
+  endfor
+  unlet g:fb g:seen
+endfunc
+
 func Test_blob_index()
   let lines =<< trim END
       call assert_equal(2, index(0zDEADBEEF, 0xBE))

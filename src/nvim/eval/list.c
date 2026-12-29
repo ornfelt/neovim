@@ -183,7 +183,7 @@ static void filter_map_blob(blob_T *blob_arg, filtermap_T filtermap, typval_T *e
   // up to index "i", then the bytes not visited yet.  That is acceptable,
   // changing the Blob from the callback is unusual, it only has to be safe.
   int len = b->bv_ga.ga_len, kept = 0, i;
-  for (i = 0; i < len; i++) {
+  for (i = 0; i < len && i < b->bv_ga.ga_len; i++) {
     const varnumber_T val = tv_blob_get(b, i);
     typval_T tv = {
       .v_type = VAR_NUMBER,
