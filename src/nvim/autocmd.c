@@ -1294,6 +1294,7 @@ static void deferred_event(void **argv)
 
   Error err = ERROR_INIT;
   buf_T *buf = find_buffer_by_handle(e->buf, &err);
+  api_clear_error(&err);
   if (buf) {
     // Copy `data` to `v:event`.
     save_v_event_T save_v_event;
