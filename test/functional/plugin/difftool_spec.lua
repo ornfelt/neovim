@@ -113,6 +113,35 @@ describe('nvim.difftool', function()
     assert(#autocmds > 0, 'autocmds should still exist after closing quickfix window')
   end)
 
+  it('highlights the quickfix list again after :colder', function()
+    command(('DiffTool %s %s'):format(testdir_left, testdir_right))
+    local qfbuf = fn.getqflist({ qfbufnr = 1 }).qfbufnr
+    local ns = n.api.nvim_create_namespace('nvim.difftool.hl')
+
+    --- Highlight group of the status letter, per line
+    local function status_hl()
+      local hl = {}
+      for _, m in ipairs(n.api.nvim_buf_get_extmarks(qfbuf, ns, 0, -1, { details = true })) do
+        if m[3] == 0 then
+          hl[m[2] + 1] = m[4].hl_group
+        end
+      end
+      return hl
+    end
+
+    local expected = { 'Changed', 'Removed', 'Added', 'Changed' }
+    t.retry(nil, 1000, function()
+      eq(expected, status_hl())
+    end)
+
+    -- Another list in the open quickfix window, then back to the DiffTool list
+    fn.setqflist({}, ' ', { title = 'other', items = { { filename = 'foo', text = 'bar' } } })
+    command('colder')
+    t.retry(nil, 1000, function()
+      eq(expected, status_hl())
+    end)
+  end)
+
   it('opens difftool automatically when started with nvim -d', function()
     -- Start Neovim with -d flag for directory diff
     clear({

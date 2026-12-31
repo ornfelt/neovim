@@ -514,9 +514,11 @@ local function diff_dirs(left_dir, right_dir, opt)
       end
 
       -- refresh highlights when quickfix entries are displayed
-      if info.winid > 0 and not hl_pending then
+      -- (`info.winid` is 0 for a quickfix list, except while `:copen` fills its window)
+      local winid = vim.fn.getqflist({ id = info.id, winid = 1 }).winid
+      if winid > 0 and not hl_pending then
         hl_pending = true
-        local bufnr = vim.api.nvim_win_get_buf(info.winid)
+        local bufnr = vim.api.nvim_win_get_buf(winid)
         vim.schedule(function()
           hl_pending = false
           if vim.api.nvim_buf_is_valid(bufnr) then
