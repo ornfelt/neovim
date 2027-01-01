@@ -5588,6 +5588,26 @@ func Test_TextPutX()
   bwipe!
 endfunc
 
+" Test that K_SPECIAL bytes of the ". register are not escaped in v:event
+func Test_TextPutX_last_insert_k_special()
+  new
+  let g:events = []
+  au TextPutPre,TextPutPost * call add(g:events, copy(v:event))
+
+  for text in ['π', '一…ě??π!!']
+    let g:events = []
+    call feedkeys($"i{text}\<Esc>", 'x')
+    norm! ".p
+    call assert_equal([[text], [text]], g:events->mapnew('v:val.regcontents'))
+    call assert_equal([getreg('.')], g:events[0].regcontents)
+  endfor
+
+  au! TextPutPre
+  au! TextPutPost
+  unlet g:events
+  bwipe!
+endfunc
+
 " Test that attempting to put text in normal mode terminal buffer does not
 " result in a crash. This only happens when terminal is only window in tabpage
 " it seems.

@@ -1322,7 +1322,9 @@ static void put_do_autocmd(int regname, yankreg_T *reg, const String *insert, bo
   if (regname == '.') {
     if (last_insert_ga.ga_data != NULL) {
       // Get the last inserted text to place in "regcontents"
-      tv_list_append_string(list, last_insert_ga.ga_data, last_insert_ga.ga_len);
+      char *text = xmemdupz(last_insert_ga.ga_data, (size_t)last_insert_ga.ga_len);
+      vim_unescape_ks(text);
+      tv_list_append_allocated_string(list, text);
     }
   } else if (insert != NULL) {
     tv_list_append_string(list, insert->data, (ssize_t)insert->size);
